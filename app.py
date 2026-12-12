@@ -295,21 +295,48 @@ def add_planet_hypothesis(storage_key, candidate_period):
     previous_period = float(candidate_period)
     if rows:
         last = rows[-1]
-        previous_period = float(
-            st.session_state.get(
-                f"{storage_key}_{last['id']}_period", last.get("period_days", candidate_period)
-            )
+        row_id = last["id"]
+        period_unit = st.session_state.get(
+            f"{storage_key}_{row_id}_period_unit", last.get("period_unit", "days")
         )
+        fallback_period = float(last.get("period_days", candidate_period))
+        if period_unit == "years":
+            fallback_period /= 365.25
+        period_value = float(st.session_state.get(
+            f"{storage_key}_{row_id}_period_value", fallback_period
+        ))
+        previous_period = period_value * 365.25 if period_unit == "years" else period_value
     rows.append({
         "id": next_id,
         "name": f"Planet {next_id + 1}",
         "period_days": max(previous_period * 1.5, float(candidate_period) * 1.5),
+        "period_unit": "days",
         "mass_earth": 1.0,
         "radius_earth": 1.0,
         "visual_model": "Neptune",
+        "inclination_deg": 90.0,
+        "eccentricity": 0.0,
+        "ascending_node_deg": 0.0,
+        "periapsis_deg": 0.0,
+        "mean_anomaly_deg": 0.0,
+        "axial_tilt_deg": 0.0,
+        "rotation_period_hours": 24.0,
     })
     st.session_state[storage_key] = rows
     st.session_state[f"{storage_key}_next_id"] = next_id + 1
+
+
+def change_period_unit(storage_key, row_id):
+    """Keep the period unchanged when its displayed unit switches."""
+    period_key = f"{storage_key}_{row_id}_period_value"
+    unit_key = f"{storage_key}_{row_id}_period_unit"
+    previous_unit_key = f"{storage_key}_{row_id}_previous_period_unit"
+    old_unit = st.session_state.get(previous_unit_key, "days")
+    new_unit = st.session_state.get(unit_key, "days")
+    current_value = float(st.session_state.get(period_key, 1.0))
+    period_days = current_value * 365.25 if old_unit == "years" else current_value
+    st.session_state[period_key] = period_days / 365.25 if new_unit == "years" else period_days
+    st.session_state[previous_unit_key] = new_unit
 
 
 def remove_planet_hypothesis(storage_key, row_id):
@@ -356,15 +383,25 @@ def render_system_builder(target_kic, candidate, chosen_index, star_properties):
             "id": 0,
             "name": f"Signal #{chosen_index + 1} hypothesis",
             "period_days": float(candidate["period_days"]),
+            "period_unit": "days",
             "mass_earth": 1.0,
             "radius_earth": float(np.clip(approximate_radius, 0.1, 30.0)),
             "visual_model": "Neptune",
+            "inclination_deg": 90.0,
+            "eccentricity": 0.0,
+            "ascending_node_deg": 0.0,
+            "periapsis_deg": 0.0,
+            "mean_anomaly_deg": 90.0,
+            "axial_tilt_deg": 0.0,
+            "rotation_period_hours": 24.0,
         }]
         st.session_state[f"{system_key}_next_id"] = 1
 
     st.markdown("#### Hypothesis inputs")
-    header = st.columns([1.35, 1.0, 0.9, 0.9, 1.2, 0.65])
-    for column, label in zip(header, ["Object", "Period (days)", "Mass (M⊕)", "Radius (R⊕)", "Appearance", ""]):
+    st.caption("Orbital inclination is measured from the plane of the sky (90° edge-on); axial tilt is the spin-axis angle from the orbital normal. Unknown values are editable assumptions.")
+    row_widths = [1.35, 1.25, 0.9, 0.9, 1.2, 0.65]
+    header = st.columns(row_widths)
+    for column, label in zip(header, ["Object", "Orbital period", "Mass (M⊕)", "Radius (R⊕)", "Appearance", ""]):
         with column:
             st.caption(label)
 
@@ -373,18 +410,49 @@ def render_system_builder(target_kic, candidate, chosen_index, star_properties):
     for row in st.session_state[system_key]:
         row_id = row["id"]
         row.setdefault("visual_model", "Neptune")
-        fields = st.columns([1.35, 1.0, 0.9, 0.9, 1.2, 0.65])
+        row.setdefault("period_unit", "days")
+        row.setdefault("inclination_deg", 90.0)
+        row.setdefault("eccentricity", 0.0)
+        row.setdefault("ascending_node_deg", 0.0)
+        row.setdefault("periapsis_deg", 0.0)
+        row.setdefault("mean_anomaly_deg", 0.0)
+        row.setdefault("axial_tilt_deg", 0.0)
+        row.setdefault("rotation_period_hours", 24.0)
+
+        period_key = f"{system_key}_{row_id}_period_value"
+        unit_key = f"{system_key}_{row_id}_period_unit"
+        previous_unit_key = f"{system_key}_{row_id}_previous_period_unit"
+        if unit_key not in st.session_state:
+            st.session_state[unit_key] = row["period_unit"]
+        if previous_unit_key not in st.session_state:
+            st.session_state[previous_unit_key] = st.session_state[unit_key]
+        if period_key not in st.session_state:
+            unit_scale = 365.25 if st.session_state[unit_key] == "years" else 1.0
+            st.session_state[period_key] = float(row["period_days"]) / unit_scale
+
+        fields = st.columns(row_widths)
         with fields[0]:
             name = st.text_input(
                 "Object name", value=row["name"], key=f"{system_key}_{row_id}_name",
                 label_visibility="collapsed",
             )
         with fields[1]:
-            period = st.number_input(
-                "Orbital period in days", min_value=0.01, max_value=100_000.0,
-                value=float(row["period_days"]), step=0.1, format="%.4f",
-                key=f"{system_key}_{row_id}_period", label_visibility="collapsed",
-            )
+            period_input_col, period_unit_col = st.columns([1.5, 1.0])
+            with period_unit_col:
+                period_unit = st.selectbox(
+                    "Period unit", ["days", "years"], key=unit_key,
+                    on_change=change_period_unit, args=(system_key, row_id),
+                    label_visibility="collapsed",
+                )
+            period_scale = 365.25 if period_unit == "years" else 1.0
+            with period_input_col:
+                period_display = st.number_input(
+                    "Orbital period", min_value=0.01 / period_scale,
+                    max_value=100_000.0 / period_scale,
+                    step=0.1 if period_unit == "days" else 0.01,
+                    format="%.4f", key=period_key, label_visibility="collapsed",
+                )
+        period_days = float(period_display) * period_scale
         with fields[2]:
             mass = st.number_input(
                 "Planet mass in Earth masses", min_value=0.0, max_value=1_000_000.0,
@@ -413,16 +481,78 @@ def render_system_builder(target_kic, candidate, chosen_index, star_properties):
                 "Remove", key=f"{system_key}_{row_id}_remove",
                 on_click=remove_planet_hypothesis, args=(system_key, row_id),
             )
+
+        with st.expander(f"Orbit & spin settings · {name.strip() or f'Planet {row_id + 1}'}", expanded=(row_id == 0)):
+            orbit_a, orbit_b, orbit_c = st.columns(3)
+            with orbit_a:
+                inclination = st.number_input(
+                    "Orbital inclination (°)", min_value=0.0, max_value=180.0,
+                    value=float(row["inclination_deg"]), step=1.0, format="%.2f",
+                    key=f"{system_key}_{row_id}_inclination",
+                    help="Measured from the plane of the sky: 0° is face-on and 90° is edge-on.",
+                )
+            with orbit_b:
+                eccentricity = st.number_input(
+                    "Eccentricity (e)", min_value=0.0, max_value=0.95,
+                    value=float(row["eccentricity"]), step=0.01, format="%.3f",
+                    key=f"{system_key}_{row_id}_eccentricity",
+                    help="0 is circular; values closer to 1 are more elongated.",
+                )
+            with orbit_c:
+                ascending_node = st.number_input(
+                    "Ascending node (Ω, °)", min_value=0.0, max_value=360.0,
+                    value=float(row["ascending_node_deg"]), step=1.0, format="%.1f",
+                    key=f"{system_key}_{row_id}_ascending_node",
+                )
+            spin_a, spin_b, spin_c = st.columns(3)
+            with spin_a:
+                periapsis = st.number_input(
+                    "Periapsis argument (ω, °)", min_value=0.0, max_value=360.0,
+                    value=float(row["periapsis_deg"]), step=1.0, format="%.1f",
+                    key=f"{system_key}_{row_id}_periapsis",
+                )
+            with spin_b:
+                mean_anomaly = st.number_input(
+                    "Mean anomaly at epoch (M₀, °)", min_value=0.0, max_value=360.0,
+                    value=float(row["mean_anomaly_deg"]), step=1.0, format="%.1f",
+                    key=f"{system_key}_{row_id}_mean_anomaly",
+                    help="Starting orbital phase measured from periapsis; a circular edge-on transit starts near 90° when ω=0°.",
+                )
+            with spin_c:
+                axial_tilt = st.number_input(
+                    "Axial tilt / obliquity (°)", min_value=0.0, max_value=180.0,
+                    value=float(row["axial_tilt_deg"]), step=1.0, format="%.2f",
+                    key=f"{system_key}_{row_id}_axial_tilt",
+                    help="Angle between the spin axis and orbital normal; above 90° indicates retrograde orientation.",
+                )
+            spin_period_col, _ = st.columns(3)
+            with spin_period_col:
+                rotation_hours = st.number_input(
+                    "Rotation period (hours)", min_value=0.01, max_value=1_000_000.0,
+                    value=float(row["rotation_period_hours"]), step=1.0, format="%.3g",
+                    key=f"{system_key}_{row_id}_rotation_hours",
+                    help="Editable spin-period assumption; a transit period does not determine a planet's rotation.",
+                )
+
         current = {
             "id": row_id, "name": name.strip() or f"Planet {row_id + 1}",
-            "period_days": float(period), "mass_earth": float(mass), "radius_earth": float(radius),
-            "visual_model": visual_model,
+            "period_days": period_days, "period_unit": period_unit,
+            "mass_earth": float(mass), "radius_earth": float(radius),
+            "visual_model": visual_model, "inclination_deg": float(inclination),
+            "eccentricity": float(eccentricity), "ascending_node_deg": float(ascending_node),
+            "periapsis_deg": float(periapsis), "mean_anomaly_deg": float(mean_anomaly),
+            "axial_tilt_deg": float(axial_tilt),
+            "rotation_period_hours": float(rotation_hours),
         }
         rendered_rows.append(current)
         planet_rows.append({
             "name": current["name"], "period_days": current["period_days"],
             "mass_earth": current["mass_earth"], "radius_earth": current["radius_earth"],
-            "model": current["visual_model"],
+            "model": current["visual_model"], "inclination_deg": current["inclination_deg"],
+            "eccentricity": current["eccentricity"], "ascending_node_deg": current["ascending_node_deg"],
+            "periapsis_deg": current["periapsis_deg"], "mean_anomaly_deg": current["mean_anomaly_deg"],
+            "axial_tilt_deg": current["axial_tilt_deg"],
+            "rotation_period_hours": current["rotation_period_hours"],
         })
     st.session_state[system_key] = rendered_rows
     st.button(
@@ -447,31 +577,57 @@ def render_system_builder(target_kic, candidate, chosen_index, star_properties):
     time_key = f"simulation_time_{target_kic}_{candidate['period_days']:.6f}"
     st.session_state[time_key] = float(np.clip(st.session_state.get(time_key, 0.0), 0.0, simulation_max))
     simulation_days = st.slider(
-        "Simulated elapsed time (days)", 0.0, float(simulation_max), step=max(float(simulation_max) / 200.0, 0.01),
+        "Starting simulation time (days)", 0.0, float(simulation_max), step=max(float(simulation_max) / 200.0, 0.01),
         key=time_key,
     )
+    scale_mode_label = st.radio(
+        "Scene scale",
+        ["Presentation", "AU orbit spacing", "Full physical scale"],
+        horizontal=True,
+        help="Presentation compresses orbital distances logarithmically and enlarges bodies. AU orbit spacing keeps distances proportional but enlarges bodies. Full physical scale also uses the entered star and planet radii; planets may be tiny until you zoom in.",
+        key=f"orbit_scale_{target_kic}_{candidate['period_days']:.6f}",
+    )
+    scale_mode = "log" if scale_mode_label == "Presentation" else "linear"
+    physical_sizes = scale_mode_label == "Full physical scale"
 
     st.markdown("#### Orbital view")
+    st.caption("The viewer advances automatically. Pause, reset, or change the simulation speed in the scene controls. Orbit periods and spin periods keep their entered ratios; the clock is accelerated for viewing.")
     st.iframe(
-        orbital_viewer_html(planet_rows, stellar_mass, host_radius_solar, simulation_days),
+        orbital_viewer_html(
+            planet_rows, stellar_mass, host_radius_solar, simulation_days,
+            scale_mode, physical_sizes,
+        ),
         height=590,
         alt="Interactive 3D hypothetical planetary system",
     )
-    st.markdown("#### Gravity-well mesh")
+    st.markdown("#### Gravity-well snapshot")
+    st.caption("This mesh shows the selected starting time; it does not animate with the 3D viewer clock.")
     potential_fig = make_gravity_mesh_figure(stellar_mass, planet_rows, simulation_days)
     st.plotly_chart(potential_fig, width="stretch", config={"scrollZoom": True, "displaylogo": False})
     orbit_summary = pd.DataFrame([{
         "Object": row["name"],
         "Period (days)": row["period_days"],
+        "Period (years)": row["period_days"] / 365.25,
         "Semi-major axis (AU)": semimajor_axis_au(row["period_days"], stellar_mass, row["mass_earth"]),
+        "Eccentricity": row["eccentricity"],
+        "Orbital inclination (°)": row["inclination_deg"],
+        "Mean anomaly at epoch (°)": row["mean_anomaly_deg"],
+        "Axial tilt (°)": row["axial_tilt_deg"],
+        "Rotation period (hours)": row["rotation_period_hours"],
         "Mass (M⊕)": row["mass_earth"],
         "Radius (R⊕)": row["radius_earth"],
     } for row in planet_rows])
     st.dataframe(
-        orbit_summary.style.format({"Period (days)": "{:.4f}", "Semi-major axis (AU)": "{:.4g}", "Mass (M⊕)": "{:.3g}", "Radius (R⊕)": "{:.3g}"}),
+        orbit_summary.style.format({
+            "Period (days)": "{:.4f}", "Period (years)": "{:.5f}",
+            "Semi-major axis (AU)": "{:.4g}", "Eccentricity": "{:.3f}",
+            "Orbital inclination (°)": "{:.2f}", "Mean anomaly at epoch (°)": "{:.1f}",
+            "Axial tilt (°)": "{:.2f}",
+            "Rotation period (hours)": "{:.3g}", "Mass (M⊕)": "{:.3g}", "Radius (R⊕)": "{:.3g}",
+        }),
         hide_index=True, width="stretch",
     )
-    st.caption("The signal hypothesis keeps a fixed Neptune appearance; added planets can choose among downloaded Blender models. Sizes are exaggerated for visibility; hover for entered values. Orbit spacing is log-scaled while AU labels stay physical. The gravity mesh is an illustrative Newtonian potential, not a relativistic spacetime or N-body stability solution.")
+    st.caption("The orbit path follows an elliptic two-body Keplerian model. Semi-major axes come from the entered period and combined star–planet mass; user-entered eccentricity, inclination, node, and periapsis set the orbit shape and orientation. Presentation mode enlarges bodies and log-scales distances; AU orbit spacing preserves distance ratios while enlarging bodies; full physical scale uses radii in AU and keeps the glow as a visibility marker. The gravity mesh is a normalized Newtonian-potential snapshot, not a relativistic spacetime or multi-planet N-body simulation.")
 
 
 st.markdown('<div class="eyebrow">KEPLER DATA · TRANSIT SEARCH</div>', unsafe_allow_html=True)
