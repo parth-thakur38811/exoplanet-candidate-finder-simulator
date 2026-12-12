@@ -1,0 +1,68 @@
+# Exoplanet Candidate Finder
+
+An interactive research MVP for inspecting **Kepler** stellar brightness measurements, searching for periodic transit-like dips, and ranking signals for human review. It is a triage tool: it does not confirm planets or make discoveries.
+
+## What is included
+
+- Streamlit UI with demo KIC targets and KIC identifier lookup.
+- Lightkurve retrieval of public Kepler PDCSAP light curves from MAST, limited to one target at a time and cached locally.
+- Flux cleanup, normalization, and long-window detrending intended to preserve short transits.
+- Astropy Box Least Squares (BLS) period search and a ranked candidate table.
+- Interactive Plotly light curve, phase-folded signal, and periodogram charts.
+- Current per-target KOI label lookup from the NASA Exoplanet Archive, with retrieval time and a CSV download.
+- Clean academic-style layout with separate signal-review and space/system-builder views.
+- High-contrast light interface: black text on white form fields and surfaces, plus white labels on black space views.
+- Earth-to-host navigation using Kepler Stellar catalog distance and sky position when available.
+- Editable planetary hypotheses with a navigable 3D scene using the downloaded Sun, Mars, Neptune, Apocalyptic Planet, and starfield assets, log-scaled orbits, real AU estimates, and a normalized Newtonian gravity-well mesh.
+- The system builder uses an isolated Streamlit fragment, so changing an orbital value refreshes the simulator area without washing out the rest of the page.
+- Blender scenes are exported as local GLB assets under `static/models/`; the starfield preview is local too. Three.js, OrbitControls, GLTFLoader, and their helpers are bundled under `static/vendor/`, so the simulator does not wait on a CDN or remote Draco decoder. Blender is needed only to replace or regenerate these assets. Source credits and licenses are in `static/models/ASSET_CREDITS.md` and `static/vendor/three/THREE_LICENSE.txt`.
+- Optional PyTorch 1D CNN scoring mode. Without `models/vetting_cnn.pt`, the app explicitly uses a baseline BLS ranking.
+- An opt-in training command that retrieves a bounded set of host stars, creates phase-folded labeled examples, and uses a host-level train/validation split.
+
+## Run the app
+
+Python 3.10 or newer is recommended.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+python -m streamlit run app.py
+```
+
+Choose a demo star or enter a KIC number in the sidebar. The first request needs an internet connection to MAST and the NASA Exoplanet Archive. Lightkurve downloads and Streamlit's cache are stored locally under `data/cache` (ignored by git).
+
+The app only retrieves data for the selected target. The “Maximum Kepler quarters” setting limits how many light-curve products are requested. Start with the default 17 quarters for a longer baseline, or lower it to reduce the download.
+
+## Train the optional CNN
+
+Training is optional and can take time because it retrieves Kepler products for individual host stars. It fetches current labels, saves the label snapshot under `data/labels/`, and writes weights to `models/vetting_cnn.pt` (both locations are ignored by git).
+
+```powershell
+python -m exoplanet_finder.train_model --max-hosts 40 --epochs 12
+```
+
+Adjust `--max-hosts`, `--epochs`, and `--output` for your machine. The script uses confirmed planets and candidates as positive examples and false positives as negative examples; records without those dispositions are excluded. It splits by host star using a grouped split so a host does not appear in both training and validation sets. Very small or one-class samples are not enough to establish model quality.
+
+When weights are available, the UI calls the output a **CNN resemblance score**. The score is not calibrated as the probability that a planet exists. The baseline score is a relative ranking based on BLS power and estimated repeat coverage; its status buckets are only review priorities.
+
+## Data and interpretation
+
+- [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/) KOI cumulative table for candidate, confirmed, and false-positive dispositions.
+- [Kepler public data at MAST](https://archive.stsci.edu/missions-and-data/kepler) for target light curves. Lightkurve applies its default quality-bit mask while downloading.
+- [KOI disposition fields](https://exoplanet.ipac.caltech.edu/docs/API_kepcandidate_columns.html) for the meaning and changing nature of archive classifications.
+- [Kepler Stellar catalog columns](https://exoplanetarchive.ipac.caltech.edu/docs/API_keplerstellar_columns.html) for the host-star distance, sky position, mass, and radius fields used by the explorer.
+- [MAST Lightkurve tutorial](https://spacetelescope.github.io/mast_notebooks/notebooks/Kepler/lightcurve_analyzing_lc_products/lightcurve_analyzing_lc_products.html) for inspecting archive light curves.
+
+Archive labels are a snapshot and can change. The app displays the time at which it retrieved a target's labels, and the download button saves that target's returned rows. The training command saves the complete labeled catalog used for a run.
+
+## Current limits
+
+- Kepler is the only mission wired into this MVP. TESS needs separate cadence/detrending settings and validation before model transfer.
+- The default preprocessing removes invalid values and isolated outliers, normalizes each quarter, then flattens with a long window. Stellar variability, gaps, and broad events can still affect the result.
+- BLS finds periodic box-like dips. It can also rank eclipsing binaries, artifacts, stellar variability, or period aliases.
+- The CNN is a starter model trained from catalog-labeled examples, not a vetted astrophysics classifier. Its useful performance must be measured on a separate host-star test set before research use.
+- Edits to star/planet mass and radius feed back into the 3D scene and gravity mesh on rerun. The host star always uses the imported Sun model. The signal hypothesis has a fixed default appearance; researcher-added planets can select among local Blender appearance models. Those choices are visual only and do not infer a planet type. The system builder uses circular, coplanar Keplerian orbits. Log-scaled positions are for visibility, while the table reports AU estimates. Planet masses are user assumptions; the gravity mesh is a normalized Newtonian-potential illustration, not a relativistic spacetime solver or an N-body stability analysis.
+- Planet input fields apply when committed with Enter or by leaving the field. Added rows start with complete editable values, and the BLS results are cached for the selected light curve and period range, so editing the hypothetical system does not repeat the transit search. The orbital view updates inside its own fragment, and the gravity mesh is stacked below it.
+- Transit-search periods, scores, and UI status labels are prompts for inspection. Only follow-up analysis and expert review can establish a planet.
