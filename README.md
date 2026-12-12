@@ -19,6 +19,30 @@ An interactive research MVP for inspecting **Kepler** stellar brightness measure
 - Optional PyTorch 1D CNN scoring mode. Without `models/vetting_cnn.pt`, the app explicitly uses a baseline BLS ranking.
 - An opt-in training command that retrieves a bounded set of host stars, creates phase-folded labeled examples, and uses a host-level train/validation split.
 
+## Interface previews
+
+These screenshots show the Kepler analysis workflow and hypothetical-system builder. Transit rankings are prompts for follow-up review, not confirmed planet discoveries.
+
+### Target overview
+
+![Exoplanet Candidate Finder target overview with the selected Kepler star and data summary](docs/images/candidate-finder-overview.png)
+
+### Ranked transit-like signals
+
+![Ranked transit-like signals with period, depth, duration, signal-to-noise, and review status](docs/images/ranked-transit-signals.png)
+
+### Hypothesis inputs
+
+![Editable host-star and hypothetical planet inputs, including planet appearance selection](docs/images/hypothetical-system-inputs.png)
+
+### Navigable orbital view
+
+![Interactive 3D hypothetical planetary system with a glowing host star and orbiting planets](docs/images/orbital-view.png)
+
+### Gravity-well illustration
+
+![Gravity-well mesh for the hypothetical system, with the entered planetary values summarized below](docs/images/gravity-well-mesh.png)
+
 ## Run the app
 
 Python 3.10 or newer is recommended.
